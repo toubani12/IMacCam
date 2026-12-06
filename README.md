@@ -33,6 +33,7 @@
 - [Features](#features)
 - [How it works](#how-it-works)
 - [Using IMacCam](#using-imaccam)
+- [Download](#download)
 - [Build and run](#build-and-run)
 - [Permissions](#permissions)
 - [Project layout](#project-layout)
@@ -170,6 +171,16 @@ The Swift side is written for Swift 6 strict concurrency with zero warnings. `Ca
 | Quit | Menu bar icon > **Quit IMacCam**, or **⌘Q** |
 
 Settings has the notch trigger toggle, the Accessibility status, and the mirror and fill defaults.
+
+## Download
+
+Grab `IMacCam-1.0.0-macOS.zip` from the [latest release](https://github.com/toubani12/IMacCam/releases/latest), unzip it and move `IMacCam.app` to `/Applications`. It runs on Apple silicon and Intel Macs with macOS 14 or later.
+
+The app is not notarized, so the first time macOS will say it can't verify the developer. Open **System Settings > Privacy & Security**, scroll down and click **Open Anyway** next to IMacCam. Or run once in Terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/IMacCam.app
+```
 
 ## Build and run
 
