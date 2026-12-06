@@ -1,38 +1,197 @@
-# IMacCam
+<p align="center">
+  <img src="IMacCam/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" width="128" height="128" alt="IMacCam icon">
+</p>
 
-A small camera app for the Mac that opens when you click the notch.
+<h1 align="center">IMacCam</h1>
 
-Click the camera housing at the top of a MacBook screen (or the top center of the menu bar on a display without one) and IMacCam drops down with a live viewfinder. Take a photo or record a video, it goes straight into Apple Photos, and you close the window to put the camera away. When the window is closed the camera is off and the app has no Dock icon, only a small item in the menu bar.
+<p align="center">
+  <b>Click the notch. Take the shot.</b><br>
+  A small macOS camera app that drops down from the notch of your MacBook.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple" alt="macOS 14+">
+  <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white" alt="Swift 6">
+  <img src="https://img.shields.io/badge/UI-SwiftUI-0A84FF" alt="SwiftUI">
+  <img src="https://img.shields.io/badge/camera-AVFoundation-5E5CE6" alt="AVFoundation">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
+</p>
+
+<p align="center">
+  <img src="docs/media/demo.gif" width="900" alt="IMacCam demo: click the notch, take a photo, switch camera, record a video, close">
+</p>
+
+<p align="center">
+  <a href="docs/media/demo.mp4">Watch the demo in full quality (MP4)</a>
+</p>
+
+> The demo and screenshots are illustrated mockups of the interface. The viewfinder shows a drawn scene instead of real camera footage.
+
+## Contents
+
+- [What it does](#what-it-does)
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Using IMacCam](#using-imaccam)
+- [Build and run](#build-and-run)
+- [Permissions](#permissions)
+- [Project layout](#project-layout)
+- [License](#license)
+
+## What it does
+
+Most of the time you don't need a camera app sitting in the Dock. You need it for ten seconds: a quick selfie, a photo of a document, a short clip for a colleague.
+
+IMacCam stays out of the way until you click the notch (the black camera housing at the top of a MacBook screen). The camera window drops down right under it with a live preview. You take your photo or video, it lands in Apple Photos, and a second click on the notch puts the window away and switches the camera off.
+
+On a display without a notch, such as an external monitor or an older Mac, the top center of the menu bar works the same way.
 
 ## Features
 
-- Opens on a click on the notch, closes on a second click
-- Live preview with a camera picker: built-in camera, iPhone (Continuity Camera), Desk View and USB or virtual cameras, updated when devices are plugged in or removed
-- PHOTO and VIDEO modes with an iPhone style shutter, flash animation and a recording timer
-- Mirror toggle and Fill / Fit framing
-- Saves to Apple Photos, or to `~/Pictures/IMacCam` if Photos access is turned off
-- Thumbnail of the last capture plus a strip of recent ones
-- Space bar works as the shutter
+### Opens from the notch
 
-## Requirements
+- One click on the notch opens the camera and brings it to the front, even when another app is active.
+- A second click closes it. The capture session stops, so the green camera light goes off.
+- Works on external displays too, using the top center of their menu bar.
+- Can be turned off from the menu bar item or from Settings.
 
-- macOS 14 Sonoma or later
-- Xcode 16 or later (Swift 6, strict concurrency)
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
+### Live viewfinder and photos
+
+<p align="center"><img src="docs/media/hero.png" width="900" alt="IMacCam window with live preview, PHOTO mode selected and a photo just saved"></p>
+
+- Full window live preview with an iPhone style bottom bar: **PHOTO / VIDEO** switcher, shutter, last capture and a button to open Photos.
+- White flash when the photo is taken, then a "Saved to Photos" confirmation.
+- The latest capture shows as a thumbnail. Click it to open Photos, or Finder if the file was saved to disk.
+- After two captures a strip of the recent shots (up to 8) appears above the mode switcher.
+- The **Space** bar works as the shutter.
+
+### Any camera you have
+
+<p align="center"><img src="docs/media/camera-picker.png" width="820" alt="Camera picker listing the built-in camera, iPhone camera, Desk View and a USB webcam"></p>
+
+- Built-in FaceTime HD camera.
+- iPhone through **Continuity Camera**, including **Desk View**.
+- USB webcams, capture cards and virtual cameras.
+- The list updates by itself when a camera is plugged in or removed. If the camera in use disappears, IMacCam switches to the default one.
+- Your choice is remembered between launches.
+
+### Framing controls
+
+- **Mirror** (yellow when on): flips the preview and the saved photo or video, like a selfie camera. On by default.
+- **Fill / Fit**: fill the window and crop the edges, or show the whole frame with black bars.
+
+### Video recording
+
+<p align="center"><img src="docs/media/recording.png" width="820" alt="Recording a video with the iPhone camera, timer running and red stop button"></p>
+
+- Switch to **VIDEO** and the shutter turns red. Press it to record and again to stop.
+- A timer shows how long you have been recording.
+- Sound comes from the default microphone. Microphone access is only asked for the first time you switch to VIDEO.
+- Videos are saved as `.mov` straight into Photos. If a recording stops on its own (for example the camera is unplugged), whatever was recorded is kept when AVFoundation reports it as usable.
+
+### Lives in the menu bar
+
+<p align="center"><img src="docs/media/menu-bar.png" width="520" alt="IMacCam menu bar item with Open Camera, Open on Notch Click, Accessibility status and Quit"></p>
+
+- No Dock icon while the window is closed, only a small aperture icon in the menu bar.
+- From there: open the camera, turn the notch trigger on or off, see the Accessibility status, quit.
+- While the window is open IMacCam behaves like a normal app, with a Dock icon and menus.
+
+### Saving
+
+- Photos and videos go to **Apple Photos** (add-only access, IMacCam cannot read your library).
+- If Photos access is turned off, captures are saved to `~/Pictures/IMacCam` instead, named like `IMacCam-20261206-152001.jpg`.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Click on the notch"] --> B["NotchMonitor<br/>global + local mouse monitors"]
+    B -->|inside the notch rect| C["AppDelegate<br/>show or hide the window"]
+    C --> D["CameraModel<br/>@MainActor UI state"]
+    D --> E["CaptureService<br/>AVCaptureSession on its own queue"]
+    E -->|photo data / movie file| F["MediaSaver"]
+    F --> G["Apple Photos"]
+    F -.->|no Photos access| H["~/Pictures/IMacCam"]
+```
+
+### 1. Finding the notch
+
+`NSScreen` describes the notch indirectly. On a notched display `safeAreaInsets.top` is the notch height, and `auxiliaryTopLeftArea` / `auxiliaryTopRightArea` are the usable parts of the menu bar on each side of it. The notch is whatever is left between them:
+
+```
+notch.minX = screen.frame.minX + auxiliaryTopLeftArea.width
+notch.maxX = screen.frame.maxX - auxiliaryTopRightArea.width
+notch.y    = screen.frame.maxY - safeAreaInsets.top ... screen.frame.maxY
+```
+
+`NotchGeometry` builds that rectangle in global screen coordinates (the same space `NSEvent.mouseLocation` uses), adds 6 points of tolerance on each side and includes the very top edge, where the cursor sits when it is pushed against the top of the screen. When a screen has no notch it falls back to a 180 point wide area at the top center of that screen's menu bar. This logic is pure and covered by unit tests.
+
+### 2. Catching the click
+
+`NotchMonitor` installs two `NSEvent` monitors for `leftMouseDown`:
+
+- a **global** monitor, for clicks that go to other apps (the usual case, since the menu bar belongs to the frontmost app),
+- a **local** monitor, for clicks while IMacCam itself is frontmost.
+
+Each click is checked against the notch of the screen it happened on. Clicks less than 0.4 s apart are ignored so a double click doesn't open and close the window at once. Global mouse monitoring works without special permission on most setups. Granting Accessibility access makes it reliable everywhere, so the app shows a hint until it is granted.
+
+### 3. Coming to the front
+
+IMacCam is a menu bar app (`LSUIElement`). When the notch is clicked it switches to the regular activation policy so it gets a Dock icon and menus, orders the window front and activates itself. Since macOS 14 activation is cooperative and `NSApp.activate()` is often refused while another app is frontmost, so IMacCam asks LaunchServices to open its own running bundle, the same thing `open -a` does, which reliably brings it forward. When the window closes the camera stops and the app goes back to the accessory policy.
+
+### 4. The capture pipeline
+
+`CaptureService` owns the `AVCaptureSession` and makes every change to it on one serial queue:
+
+- **Input:** an `AVCaptureDeviceInput` for the selected camera, found with an `AVCaptureDevice.DiscoverySession` over built-in, Continuity, Desk View and external devices. Switching cameras swaps the input inside `beginConfiguration` / `commitConfiguration` and puts the old one back if the new one can't be added.
+- **Photos:** `AVCapturePhotoOutput` with JPEG settings. Each capture gets its own delegate, kept alive until AVFoundation calls back.
+- **Video:** `AVCaptureMovieFileOutput` writing a `.mov` to a temporary file. The microphone input is attached the first time you switch to VIDEO.
+- **Mirroring** is set on the photo and movie connections, and on the preview layer's connection, which AVFoundation recreates whenever the camera changes.
+
+The Swift side is written for Swift 6 strict concurrency with zero warnings. `CameraModel` is `@MainActor` and `@Observable` and drives the SwiftUI views, while `CaptureService` keeps all of its mutable state on its queue and hands results back through `async` functions.
+
+### 5. Saving
+
+`MediaSaver` asks for add-only Photos access and creates the asset with `PHAssetCreationRequest`: photo data directly, video by moving the temporary file into the library. Without access it writes to `~/Pictures/IMacCam` with a timestamped file name. Video thumbnails come from `AVAssetImageGenerator`.
+
+## Using IMacCam
+
+| Action | How |
+| --- | --- |
+| Open the camera | Click the notch, click the menu bar icon > **Open Camera**, or open the app |
+| Take a photo | **PHOTO** mode, then the shutter or **Space** |
+| Record a video | **VIDEO** mode, then the shutter or **Space**, and again to stop |
+| Change camera | Camera menu at the top left of the window |
+| Mirror / Fill or Fit | Buttons at the top right of the window |
+| See your captures | Thumbnail at the bottom left, or the Photos button at the bottom right |
+| Close | Click the notch again, or **⌘W** |
+| Settings | **⌘,** while the window is open |
+| Quit | Menu bar icon > **Quit IMacCam**, or **⌘Q** |
+
+Settings has the notch trigger toggle, the Accessibility status, and the mirror and fill defaults.
 
 ## Build and run
 
+Requirements:
+
+- macOS 14 Sonoma or later
+- Xcode 16 or later (Swift 6)
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
+
 ```sh
+git clone https://github.com/toubani12/IMacCam.git
+cd IMacCam
 xcodegen generate
 xcodebuild -project IMacCam.xcodeproj -scheme IMacCam -configuration Release -derivedDataPath build build
 open build/Build/Products/Release/IMacCam.app
 ```
 
-Or open `IMacCam.xcodeproj` in Xcode after `xcodegen generate` and press Run.
+To keep it, move `IMacCam.app` to `/Applications`. You can also open `IMacCam.xcodeproj` in Xcode after `xcodegen generate` and press Run.
 
 The `.xcodeproj` is generated from `project.yml` and is not committed. Run `xcodegen generate` again after adding or removing files.
 
-Run the tests with:
+Tests (notch geometry and file naming):
 
 ```sh
 xcodebuild -project IMacCam.xcodeproj -scheme IMacCam -derivedDataPath build test
@@ -40,32 +199,33 @@ xcodebuild -project IMacCam.xcodeproj -scheme IMacCam -derivedDataPath build tes
 
 ### Signing
 
-The project is ad-hoc signed so it builds on any Mac without an Apple developer account. To sign with your own team, set `DEVELOPMENT_TEAM` and `CODE_SIGN_IDENTITY` in `project.yml` and regenerate.
-
-With ad-hoc signing macOS may ask for camera permission again after a rebuild, because the signature changes.
+The project is ad-hoc signed so it builds on any Mac without a developer account. To sign with your own team, set `DEVELOPMENT_TEAM` and `CODE_SIGN_IDENTITY` in `project.yml` and regenerate. With ad-hoc signing macOS may ask for camera permission again after a rebuild, because the signature changes.
 
 ## Permissions
 
-| Permission | Why |
-| --- | --- |
-| Camera | Live preview, photos and videos |
-| Microphone | Sound in videos (asked the first time you switch to VIDEO) |
-| Photos (add only) | Saving captures to your library |
-| Accessibility (optional) | Makes the notch click detection reliable on every setup |
+| Permission | Why | When it's asked |
+| --- | --- | --- |
+| Camera | Live preview, photos and videos | First launch |
+| Microphone | Sound in videos | First switch to VIDEO |
+| Photos (add only) | Saving captures to your library | First capture |
+| Accessibility (optional) | Reliable notch click detection | When you click **Allow…** |
+
+The app runs with the hardened runtime and only the camera, audio input and Photos entitlements.
 
 ## Project layout
 
 ```
 IMacCam/
-  App/        app entry point, window and menu bar item
-  Notch/      notch hit testing and the global click monitor
-  Camera/     AVFoundation session, capture model, saving to Photos
-  UI/         SwiftUI views (viewfinder, top bar, HUD, shutter, settings)
-  Resources/  Info.plist, entitlements, assets
-IMacCamTests/ unit tests for the notch geometry and file naming
+  App/        app entry point, window, menu bar item, activation
+  Notch/      NotchGeometry (hit testing) and NotchMonitor (event monitors)
+  Camera/     CaptureService (AVFoundation), CameraModel (UI state), MediaSaver, CameraDevice
+  UI/         SwiftUI views: viewfinder, top bar, bottom HUD, shutter, settings
+  Resources/  Info.plist, entitlements, app icon
+IMacCamTests/ unit tests
+docs/media/   demo and screenshots for this README
 project.yml   XcodeGen spec
 ```
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+IMacCam is released under the [MIT License](LICENSE). Copyright (c) 2026 Badr Eddine Toubani.
