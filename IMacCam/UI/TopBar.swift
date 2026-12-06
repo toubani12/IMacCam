@@ -12,6 +12,13 @@ struct TopBar: View {
             }
             Spacer()
             CircleIconButton(
+                symbol: model.gesturesEnabled ? "hand.raised.fill" : "hand.raised",
+                isOn: model.gesturesEnabled,
+                help: model.gesturesEnabled ? "Turn Hand Gestures Off" : "Control with Hand Gestures (✌️ photo, 👌 video, ✋ stop)"
+            ) {
+                model.toggleGestures()
+            }
+            CircleIconButton(
                 symbol: model.fillsWindow ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                 help: model.fillsWindow ? "Fit Whole Frame" : "Fill Window"
             ) {

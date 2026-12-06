@@ -15,7 +15,7 @@ struct BottomHUD: View {
                 ShutterButton(
                     mode: model.mode,
                     isRecording: model.isRecording,
-                    isEnabled: model.isRunning && !model.isCapturingPhoto
+                    isEnabled: model.isRunning && !model.isCapturingPhoto && !model.isStartingRecording
                 ) {
                     model.shutterPressed()
                 }

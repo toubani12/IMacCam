@@ -27,6 +27,12 @@ final class CameraModel {
         static let device = "selectedCameraID"
         static let mirrored = "mirrorPreview"
         static let fill = "fillWindow"
+        static let gestures = "handGestures"
+    }
+
+    struct GestureHold: Equatable {
+        let gesture: HandGesture
+        let progress: Double
     }
 
     @ObservationIgnored let service = CaptureService()
@@ -36,11 +42,16 @@ final class CameraModel {
     private(set) var cameraAccess: Access = .unknown
     private(set) var isRunning = false
     private(set) var isRecording = false
+    private(set) var isStartingRecording = false
     private(set) var recordingStartedAt: Date?
     private(set) var isCapturingPhoto = false
     private(set) var flashCount = 0
     private(set) var recentCaptures: [CaptureItem] = []
     private(set) var toast: String?
+    /// The gesture currently being held, with how far along the hold is (0...1).
+    private(set) var gestureHold: GestureHold?
+    /// Seconds left before a gesture-triggered photo.
+    private(set) var countdown: Int?
 
     var mode: Mode = .photo
     var isMirrored: Bool = UserDefaults.standard.object(forKey: Keys.mirrored) as? Bool ?? true {
@@ -53,6 +64,18 @@ final class CameraModel {
     var fillsWindow: Bool = UserDefaults.standard.object(forKey: Keys.fill) as? Bool ?? true {
         didSet { UserDefaults.standard.set(fillsWindow, forKey: Keys.fill) }
     }
+    var gesturesEnabled: Bool = UserDefaults.standard.bool(forKey: Keys.gestures) {
+        didSet {
+            guard gesturesEnabled != oldValue else { return }
+            UserDefaults.standard.set(gesturesEnabled, forKey: Keys.gestures)
+            resetGestures()
+            let enabled = gesturesEnabled && isRunning
+            Task { await service.setGestureAnalysisEnabled(enabled) }
+            if gesturesEnabled {
+                showToast("Gestures on: ✌️ photo · 👌 video · ✋ stop")
+            }
+        }
+    }
 
     var selectedDevice: CameraDevice? {
         devices.first { $0.id == selectedDeviceID }
@@ -61,6 +84,8 @@ final class CameraModel {
     @ObservationIgnored private var wantsRunning = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var toastToken = 0
+    @ObservationIgnored private var trigger = GestureTrigger()
+    @ObservationIgnored private var countdownTask: Task<Void, Never>?
 
     init() {
         let center = NotificationCenter.default
@@ -73,6 +98,9 @@ final class CameraModel {
         service.onUnexpectedRecordingEnd = { [weak self] url in
             Task { @MainActor in self?.recordingEndedUnexpectedly(url) }
         }
+        service.onHandGesture = { [weak self] gesture, time in
+            Task { @MainActor in self?.handleGesture(gesture, at: time) }
+        }
     }
 
     // MARK: - Lifecycle
@@ -84,6 +112,7 @@ final class CameraModel {
 
     func stop() {
         wantsRunning = false
+        resetGestures()
         Task {
             if isRecording { await finishRecording() }
             guard !wantsRunning else { return }
@@ -101,6 +130,7 @@ final class CameraModel {
         guard wantsRunning, selectedDeviceID != nil else { return }
         await service.startRunning()
         isRunning = wantsRunning
+        if gesturesEnabled { await service.setGestureAnalysisEnabled(true) }
         if mode == .video { await attachMicrophone() }
     }
 
@@ -188,15 +218,20 @@ final class CameraModel {
     }
 
     private func startRecording() {
-        guard isRunning, !isRecording else { return }
-        Task {
-            do {
-                try await service.startRecording()
-                isRecording = true
-                recordingStartedAt = .now
-            } catch {
-                showToast(error.localizedDescription)
-            }
+        Task { await beginRecording() }
+    }
+
+    private func beginRecording() async {
+        guard isRunning, !isRecording, !isStartingRecording else { return }
+        // The recorder needs about a second to start; the timer starts with the file.
+        isStartingRecording = true
+        defer { isStartingRecording = false }
+        do {
+            try await service.startRecording()
+            isRecording = true
+            recordingStartedAt = .now
+        } catch {
+            showToast(error.localizedDescription)
         }
     }
 
@@ -255,6 +290,83 @@ final class CameraModel {
         } else {
             showToast("Microphone access is off, videos will be silent.")
         }
+    }
+
+    // MARK: - Hand gestures
+
+    func toggleGestures() {
+        gesturesEnabled.toggle()
+    }
+
+    private func handleGesture(_ gesture: HandGesture?, at time: TimeInterval) {
+        guard gesturesEnabled, isRunning else {
+            gestureHold = nil
+            return
+        }
+        switch trigger.update(gesture, at: time) {
+        case .idle:
+            gestureHold = nil
+        case .holding(let held, let progress):
+            gestureHold = GestureHold(gesture: held, progress: progress)
+        case .fired(let fired):
+            gestureHold = nil
+            perform(fired)
+        }
+    }
+
+    private func perform(_ gesture: HandGesture) {
+        switch gesture {
+        case .victory:
+            guard !isRecording, countdown == nil, !isCapturingPhoto else { return }
+            setMode(.photo)
+            startPhotoCountdown()
+        case .okSign:
+            guard countdown == nil else { return }
+            if isRecording {
+                stopRecording()
+            } else {
+                Task {
+                    if mode != .video {
+                        mode = .video
+                        await attachMicrophone()
+                    }
+                    await beginRecording()
+                }
+            }
+        case .openPalm:
+            if countdown != nil {
+                cancelCountdown()
+                showToast("Photo cancelled")
+            } else if isRecording {
+                stopRecording()
+            }
+        }
+    }
+
+    /// 3, 2, 1, then the photo, so there's time to pose.
+    private func startPhotoCountdown() {
+        countdownTask?.cancel()
+        countdownTask = Task {
+            for second in stride(from: 3, through: 1, by: -1) {
+                countdown = second
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+            }
+            countdown = nil
+            takePhoto()
+        }
+    }
+
+    private func cancelCountdown() {
+        countdownTask?.cancel()
+        countdownTask = nil
+        countdown = nil
+    }
+
+    private func resetGestures() {
+        cancelCountdown()
+        trigger.reset()
+        gestureHold = nil
     }
 
     // MARK: - Recent captures

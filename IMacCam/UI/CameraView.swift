@@ -22,6 +22,16 @@ struct CameraView: View {
 
             placeholder
 
+            if let countdown = model.countdown {
+                Text("\(countdown)")
+                    .font(.system(size: 120, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.5), radius: 12)
+                    .id(countdown)
+                    .transition(.scale(scale: 1.6).combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
+
             Color.white
                 .opacity(flashOpacity)
                 .allowsHitTesting(false)
@@ -34,6 +44,11 @@ struct CameraView: View {
                         onDismiss: { hideAccessibilityHint = true }
                     )
                     .padding(.top, 6)
+                }
+                if let hold = model.gestureHold {
+                    GestureHoldIndicator(hold: hold)
+                        .padding(.top, 6)
+                        .transition(.opacity)
                 }
                 Spacer()
                 if let toast = model.toast {
@@ -49,7 +64,9 @@ struct CameraView: View {
                 BottomHUD(model: model)
             }
             .animation(.easeInOut(duration: 0.2), value: model.toast)
+            .animation(.easeInOut(duration: 0.15), value: model.gestureHold?.gesture)
         }
+        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: model.countdown)
         .ignoresSafeArea()
         .frame(minWidth: 640, minHeight: 480)
         .preferredColorScheme(.dark)
@@ -80,6 +97,39 @@ struct CameraView: View {
                 .controlSize(.large)
                 .tint(.white)
         }
+    }
+}
+
+private struct GestureHoldIndicator: View {
+    let hold: CameraModel.GestureHold
+
+    private var label: String {
+        switch hold.gesture {
+        case .victory: "Photo"
+        case .okSign: "Video"
+        case .openPalm: "Stop"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                Circle().stroke(.white.opacity(0.25), lineWidth: 3)
+                Circle()
+                    .trim(from: 0, to: min(1, hold.progress))
+                    .stroke(Color.yellow, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text(hold.gesture.emoji).font(.system(size: 14))
+            }
+            .frame(width: 28, height: 28)
+            Text(label)
+                .font(.system(size: 12, weight: .semibold))
+        }
+        .foregroundStyle(.white)
+        .padding(.leading, 6)
+        .padding(.trailing, 12)
+        .padding(.vertical, 5)
+        .background(.black.opacity(0.55), in: Capsule())
     }
 }
 

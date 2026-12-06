@@ -34,10 +34,34 @@ final class CaptureService: NSObject, @unchecked Sendable {
     private var outputsAdded = false
     private var mirrored = true
     private var photoDelegates: [Int64: PhotoCaptureDelegate] = [:]
+    private var startContinuation: CheckedContinuation<Void, Error>?
     private var stopContinuation: CheckedContinuation<URL, Error>?
 
     /// Called when a recording ends without `stopRecording()` (camera unplugged, disk full…).
     var onUnexpectedRecordingEnd: (@Sendable (URL?) -> Void)?
+
+    // Hand gesture analysis. Frames arrive on `analysisQueue`, and the detector and
+    // `lastAnalysis` are only touched there.
+    private let videoDataOutput = AVCaptureVideoDataOutput()
+    private let analysisQueue = DispatchQueue(label: "dev.wadouz.IMacCam.gestures", qos: .userInitiated)
+    private let handDetector = HandPoseDetector()
+    private var lastAnalysis: TimeInterval = 0
+    private var gestureOutputAdded = false
+    /// Frames analyzed per second. The camera delivers more, the rest are skipped.
+    private let analysisRate: Double = 12
+
+    /// Called on a background queue for every analyzed frame with the gesture seen (or nil)
+    /// and the time of the frame.
+    var onHandGesture: (@Sendable (HandGesture?, TimeInterval) -> Void)?
+
+    override init() {
+        super.init()
+        videoDataOutput.alwaysDiscardsLateVideoFrames = true
+        videoDataOutput.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+        ]
+        videoDataOutput.setSampleBufferDelegate(self, queue: analysisQueue)
+    }
 
     // MARK: - Session
 
@@ -91,6 +115,24 @@ final class CaptureService: NSObject, @unchecked Sendable {
         try? await run {
             if self.session.isRunning { self.session.stopRunning() }
         }
+    }
+
+    /// Adds or removes the frame output used for hand gestures. Returns whether it is attached.
+    @discardableResult
+    func setGestureAnalysisEnabled(_ enabled: Bool) async -> Bool {
+        (try? await run { () -> Bool in
+            guard enabled != self.gestureOutputAdded else { return self.gestureOutputAdded }
+            self.session.beginConfiguration()
+            defer { self.session.commitConfiguration() }
+            if enabled {
+                guard self.session.canAddOutput(self.videoDataOutput) else { return false }
+                self.session.addOutput(self.videoDataOutput)
+            } else {
+                self.session.removeOutput(self.videoDataOutput)
+            }
+            self.gestureOutputAdded = enabled
+            return enabled
+        }) ?? false
     }
 
     func setMirrored(_ value: Bool) async {
@@ -166,13 +208,21 @@ final class CaptureService: NSObject, @unchecked Sendable {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("IMacCam-\(UUID().uuidString)")
             .appendingPathExtension("mov")
-        try await run {
-            guard self.session.isRunning, self.movieOutput.connection(with: .video) != nil else {
-                throw CaptureError.notReady
+        // Returns once the file has really started, which can take a moment after the call.
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async {
+                guard self.session.isRunning, self.movieOutput.connection(with: .video) != nil else {
+                    continuation.resume(throwing: CaptureError.notReady)
+                    return
+                }
+                guard !self.movieOutput.isRecording, self.startContinuation == nil else {
+                    continuation.resume()
+                    return
+                }
+                self.applyMirroring()
+                self.startContinuation = continuation
+                self.movieOutput.startRecording(to: url, recordingDelegate: self)
             }
-            guard !self.movieOutput.isRecording else { return }
-            self.applyMirroring()
-            self.movieOutput.startRecording(to: url, recordingDelegate: self)
         }
     }
 
@@ -201,6 +251,13 @@ final class CaptureService: NSObject, @unchecked Sendable {
 }
 
 extension CaptureService: AVCaptureFileOutputRecordingDelegate {
+    func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL, from connections: [AVCaptureConnection]) {
+        queue.async {
+            self.startContinuation?.resume()
+            self.startContinuation = nil
+        }
+    }
+
     func fileOutput(
         _ output: AVCaptureFileOutput,
         didFinishRecordingTo outputFileURL: URL,
@@ -211,6 +268,12 @@ extension CaptureService: AVCaptureFileOutputRecordingDelegate {
         let finishedAnyway = (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool == true
         let succeeded = error == nil || finishedAnyway
         queue.async {
+            // Failed before it ever started.
+            if let start = self.startContinuation {
+                self.startContinuation = nil
+                start.resume(throwing: error ?? CaptureError.recordingFailed)
+                return
+            }
             let continuation = self.stopContinuation
             self.stopContinuation = nil
             if let continuation {
@@ -223,6 +286,17 @@ extension CaptureService: AVCaptureFileOutputRecordingDelegate {
                 self.onUnexpectedRecordingEnd?(succeeded ? outputFileURL : nil)
             }
         }
+    }
+}
+
+extension CaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastAnalysis >= 1 / analysisRate,
+              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        lastAnalysis = now
+        let gesture = handDetector.gesture(in: pixelBuffer)
+        onHandGesture?(gesture, now)
     }
 }
 
