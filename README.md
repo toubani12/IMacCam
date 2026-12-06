@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Click the notch. Take the shot.</b><br>
-  A small macOS camera app that drops down from the notch of your MacBook.
+  A small macOS camera app that drops down from the notch of your MacBook, with hands-free ✌️ photos and 👌 videos.
 </p>
 
 <p align="center">
@@ -86,9 +86,24 @@ On a display without a notch, such as an external monitor or an older Mac, the t
 <p align="center"><img src="docs/media/recording.png" width="820" alt="Recording a video with the iPhone camera, timer running and red stop button"></p>
 
 - Switch to **VIDEO** and the shutter turns red. Press it to record and again to stop.
-- A timer shows how long you have been recording.
+- A timer shows how long you have been recording. macOS needs about a second to start the recorder, so the shutter dims for that moment and the timer starts with the file.
 - Sound comes from the default microphone. Microphone access is only asked for the first time you switch to VIDEO.
 - Videos are saved as `.mov` straight into Photos. If a recording stops on its own (for example the camera is unplugged), whatever was recorded is kept when AVFoundation reports it as usable.
+
+### Hand gestures
+
+Turn on gestures with the ✋ button at the top right of the window (or in Settings), then sign to the camera:
+
+| Sign | What it does |
+| --- | --- |
+| ✌️ **V** (index and middle fingers up and apart) | Takes a photo after a **3, 2, 1** countdown, so you have time to pose |
+| 👌 **OK** (thumb and index in a circle) | Switches to VIDEO and starts recording. Show it again to stop |
+| ✋ **Open palm** | Stops a recording, or cancels the photo countdown |
+
+- Hold the sign for **half a second**. A ring around the gesture fills up so you can see it being recognized.
+- A sign fires once. To repeat it, lower your hand or change sign, and there's a short pause between two actions, so nothing goes off twice by accident.
+- Works with either hand, near or far from the camera, and with any camera, including an iPhone.
+- Everything runs on your Mac with Apple's Vision framework. No frame leaves the computer and no extra permission is needed.
 
 ### Lives in the menu bar
 
@@ -112,6 +127,9 @@ flowchart LR
     C --> D["CameraModel<br/>@MainActor UI state"]
     D --> E["CaptureService<br/>AVCaptureSession on its own queue"]
     E -->|photo data / movie file| F["MediaSaver"]
+    E -->|"~12 frames/s"| V["HandPoseDetector<br/>Vision, 21 hand joints"]
+    V --> GC["GestureClassifier + GestureTrigger"]
+    GC -->|"✌️ 👌 ✋"| D
     F --> G["Apple Photos"]
     F -.->|no Photos access| H["~/Pictures/IMacCam"]
 ```
@@ -156,6 +174,16 @@ The Swift side is written for Swift 6 strict concurrency with zero warnings. `Ca
 
 `MediaSaver` asks for add-only Photos access and creates the asset with `PHAssetCreationRequest`: photo data directly, video by moving the temporary file into the library. Without access it writes to `~/Pictures/IMacCam` with a timestamped file name. Video thumbnails come from `AVAssetImageGenerator`.
 
+### 6. Hand gestures
+
+When gestures are on, `CaptureService` adds an `AVCaptureVideoDataOutput` next to the photo and movie outputs, so analysis keeps running during a recording. Late frames are dropped and only about 12 frames per second are analyzed.
+
+- **Detection:** `HandPoseDetector` runs `VNDetectHumanHandPoseRequest` on each frame (up to two hands) and keeps the 21 joints Vision is confident about. It takes about 10 ms per frame on an Apple silicon MacBook.
+- **Recognition:** `GestureClassifier` is plain geometry. Every distance is divided by the hand's size (wrist to the base of the middle finger), so the rules don't depend on how far the hand is. A finger counts as up when its tip is clearly farther from the wrist than its middle joint. 👌 is the thumb and index tips touching with the other fingers up. ✌️ is index and middle up with the tips much farther apart than the knuckles, while ring and little stay down. ✋ is all fingers up with the thumb away from the index.
+- **Triggering:** `GestureTrigger` is a small state machine. The sign must be held for 0.5 s (a frame or two without a detection is tolerated), the same sign can't fire again until the hand changes, and there's a 1.5 s cooldown after each action.
+
+The classifier and the trigger are pure Swift and covered by unit tests with synthetic hands.
+
 ## Using IMacCam
 
 | Action | How |
@@ -163,6 +191,8 @@ The Swift side is written for Swift 6 strict concurrency with zero warnings. `Ca
 | Open the camera | Click the notch, click the menu bar icon > **Open Camera**, or open the app |
 | Take a photo | **PHOTO** mode, then the shutter or **Space** |
 | Record a video | **VIDEO** mode, then the shutter or **Space**, and again to stop |
+| Hands-free photo | Turn on gestures (✋ button), then hold ✌️ |
+| Hands-free video | Hold 👌 to start, 👌 or ✋ to stop |
 | Change camera | Camera menu at the top left of the window |
 | Mirror / Fill or Fit | Buttons at the top right of the window |
 | See your captures | Thumbnail at the bottom left, or the Photos button at the bottom right |
@@ -170,11 +200,11 @@ The Swift side is written for Swift 6 strict concurrency with zero warnings. `Ca
 | Settings | **⌘,** while the window is open |
 | Quit | Menu bar icon > **Quit IMacCam**, or **⌘Q** |
 
-Settings has the notch trigger toggle, the Accessibility status, and the mirror and fill defaults.
+Settings has the notch trigger and gesture toggles, the Accessibility status, and the mirror and fill defaults.
 
 ## Download
 
-Grab `IMacCam-1.0.0-macOS.zip` from the [latest release](https://github.com/toubani12/IMacCam/releases/latest), unzip it and move `IMacCam.app` to `/Applications`. It runs on Apple silicon and Intel Macs with macOS 14 or later.
+Grab `IMacCam-1.1.0-macOS.zip` from the [latest release](https://github.com/toubani12/IMacCam/releases/latest), unzip it and move `IMacCam.app` to `/Applications`. It runs on Apple silicon and Intel Macs with macOS 14 or later.
 
 The app is not notarized, so the first time macOS will say it can't verify the developer. Open **System Settings > Privacy & Security**, scroll down and click **Open Anyway** next to IMacCam. Or run once in Terminal:
 
@@ -202,10 +232,16 @@ To keep it, move `IMacCam.app` to `/Applications`. You can also open `IMacCam.xc
 
 The `.xcodeproj` is generated from `project.yml` and is not committed. Run `xcodegen generate` again after adding or removing files.
 
-Tests (notch geometry and file naming):
+Tests (notch geometry, gesture recognition and timing, file naming):
 
 ```sh
 xcodebuild -project IMacCam.xcodeproj -scheme IMacCam -derivedDataPath build test
+```
+
+There is also a test that uses the real camera to check that gesture analysis keeps running while a video records. It's skipped unless you ask for it:
+
+```sh
+TEST_RUNNER_IMACCAM_CAMERA_TESTS=1 xcodebuild -project IMacCam.xcodeproj -scheme IMacCam -derivedDataPath build test
 ```
 
 ### Signing
@@ -221,6 +257,8 @@ The project is ad-hoc signed so it builds on any Mac without a developer account
 | Photos (add only) | Saving captures to your library | First capture |
 | Accessibility (optional) | Reliable notch click detection | When you click **Allow…** |
 
+Hand gestures need no extra permission: they use the camera feed that's already open, and the analysis happens on your Mac.
+
 The app runs with the hardened runtime and only the camera, audio input and Photos entitlements.
 
 ## Project layout
@@ -230,9 +268,10 @@ IMacCam/
   App/        app entry point, window, menu bar item, activation
   Notch/      NotchGeometry (hit testing) and NotchMonitor (event monitors)
   Camera/     CaptureService (AVFoundation), CameraModel (UI state), MediaSaver, CameraDevice
+  Gesture/    HandPoseDetector (Vision), GestureClassifier, GestureTrigger
   UI/         SwiftUI views: viewfinder, top bar, bottom HUD, shutter, settings
   Resources/  Info.plist, entitlements, app icon
-IMacCamTests/ unit tests
+IMacCamTests/ unit tests, plus an opt-in camera test
 docs/media/   demo and screenshots for this README
 project.yml   XcodeGen spec
 ```
